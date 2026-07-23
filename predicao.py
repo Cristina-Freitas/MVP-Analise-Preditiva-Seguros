@@ -431,3 +431,149 @@ class PreparadorDados:
             np.ndarray: Matriz normalizada com mesmo shape de X.
         """
         return (X - medias) / desvios
+
+
+# ============================================================
+# Classe 2 — GeradorPrevisao (Etapa 5)
+# ============================================================
+
+class GeradorPrevisao:
+    """
+    Aplica o modelo de regressão treinado a um novo cliente individual.
+
+    Integra PreparadorDados e RegressaoLinearMultiplaManual para permitir
+    que o usuário informe os dados de um cliente e obtenha estimativas
+    das três variáveis-alvo (propensão, permanência, churn).
+
+    Responsabilidade única: receber um dicionário de atributos de um
+    cliente, normalizar os valores com os parâmetros do treino e
+    gerar as previsões do modelo sem data leakage.
+
+    Atributos:
+        preparador (PreparadorDados): Instância já com preparar() executado
+            e parâmetros de normalização disponíveis.
+        modelos (dict[str, Any]): Dicionário de modelos treinados,
+            mapeando o nome do alvo para uma instância de
+            RegressaoLinearMultiplaManual.
+
+    Exemplo:
+        from predicao import PreparadorDados, GeradorPrevisao
+        from modelo import RegressaoLinearMultiplaManual
+
+        df = GeradorBaseSintetica(42).gerar(500)
+        prep = PreparadorDados()
+        res = prep.preparar(df, alvo="propensao_contratacao")
+
+        modelo = RegressaoLinearMultiplaManual("propensao_contratacao")
+        modelo.treinar(res["X_treino"], res["y_treino"])
+
+        gerador = GeradorPrevisao(prep, {"propensao_contratacao": modelo})
+        cliente = {
+            "idade": 35, "renda_codigo": 3, "tempo_emprego": 8,
+            "possui_imovel": 1, "possui_veiculo": 1, "credito_score": 3,
+            "quantidade_filhos": 2, "possui_seguro": 1, "quantidade_seguros_ativos": 2
+        }
+        resultado = gerador.prever(cliente)
+        print(resultado["propensao_contratacao"])
+    """
+
+    def __init__(
+        self,
+        preparador: "PreparadorDados",
+        modelos: dict[str, Any],
+    ) -> None:
+        """
+        Inicializa o gerador com preparador e modelos treinados.
+
+        Parâmetros:
+            preparador (PreparadorDados): Instância que já executou preparar().
+                Fornece os parâmetros de normalização (médias e desvios do treino).
+            modelos (dict[str, Any]): Mapeamento {nome_alvo: modelo_treinado}.
+                Cada modelo deve implementar prever_um(x).
+
+        Exceções:
+            ValueError: Se preparador não tiver sido executado.
+            ValueError: Se o dicionário de modelos estiver vazio.
+        """
+        resultado = preparador.obter_resultado()  # Valida que preparar() foi chamado
+
+        if not modelos:
+            raise ValueError("O dicionário de modelos não pode ser vazio.")
+
+        self._preparador: PreparadorDados = preparador
+        self._modelos: dict[str, Any] = modelos
+        self._params: dict[str, Any] = resultado["params_normalizacao"]
+        self._colunas_preditoras: list[str] = resultado["colunas_preditoras"]
+
+    def prever(
+        self,
+        registro: dict[str, float],
+        alvos: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """
+        Gera previsões para um cliente individual em todos os alvos configurados.
+
+        Fluxo interno:
+            1. Valida que todas as colunas preditoras estão presentes.
+            2. Normaliza o registro com os parâmetros do TREINO (anti-leakage).
+            3. Aplica cada modelo treinado ao vetor normalizado.
+            4. Retorna o dicionário com as previsões.
+
+        Parâmetros:
+            registro (dict[str, float]): Atributos do cliente.
+                Deve conter todas as colunas preditoras usadas no treino.
+            alvos (list[str] | None): Alvos a prever. Se None, prevê todos
+                os modelos disponíveis em self._modelos.
+
+        Retorno:
+            dict com:
+                Para cada alvo em alvos:
+                    alvo (str) → {"previsao": float, "alvo": str}
+                "registro_normalizado": np.ndarray (para inspeção/debug)
+
+        Exceções:
+            ValueError: Se alguma coluna preditora estiver ausente.
+            ValueError: Se algum alvo solicitado não tiver modelo disponível.
+        """
+        # Valida colunas presentes no registro
+        ausentes = [c for c in self._colunas_preditoras if c not in registro]
+        if ausentes:
+            raise ValueError(
+                f"Colunas ausentes no registro do cliente: {ausentes}. "
+                f"Colunas necessárias: {self._colunas_preditoras}"
+            )
+
+        alvos_usar = alvos if alvos is not None else list(self._modelos.keys())
+
+        # Verifica que todos os alvos solicitados têm modelo disponível
+        sem_modelo = [a for a in alvos_usar if a not in self._modelos]
+        if sem_modelo:
+            raise ValueError(
+                f"Alvos sem modelo treinado: {sem_modelo}. "
+                f"Disponíveis: {list(self._modelos.keys())}"
+            )
+
+        # Normaliza o registro usando os parâmetros do treino (anti-leakage).
+        # O mesmo processo aplicado durante a preparação dos dados.
+        x_norm = self._preparador.normalizar_novo_registro(registro, self._colunas_preditoras)
+
+        resultado: dict[str, Any] = {"registro_normalizado": x_norm}
+
+        for alvo in alvos_usar:
+            modelo = self._modelos[alvo]
+            previsao = modelo.prever_um(x_norm)
+            resultado[alvo] = {
+                "previsao": round(previsao, 4),
+                "alvo": alvo,
+            }
+
+        return resultado
+
+    def obter_modelos_disponiveis(self) -> list[str]:
+        """
+        Retorna a lista de alvos para os quais existem modelos treinados.
+
+        Retorno:
+            list[str]: Nomes dos alvos com modelos disponíveis.
+        """
+        return list(self._modelos.keys())
