@@ -343,3 +343,82 @@ def limitar_intervalo(valor: float, minimo: float, maximo: float) -> float:
             f"O limite mínimo ({minimo}) não pode ser maior que o máximo ({maximo})."
         )
     return max(minimo, min(maximo, valor))
+
+
+# ============================================================
+# Sistema de Logging Centralizado
+# ============================================================
+
+import logging
+
+_logger_configurado = False
+_mensagens_console_gui = []
+
+class MemoryConsoleHandler(logging.Handler):
+    """Handler de Log que armazena mensagens em memória para exibição na aba Console da GUI."""
+    def __init__(self):
+        super().__init__()
+        self.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", "%Y-%m-%d %H:%M:%S"))
+
+    def emit(self, record):
+        try:
+            msg = self.format(record)
+            _mensagens_console_gui.append(msg)
+        except Exception:
+            self.handleError(record)
+
+
+def obter_mensagens_console_gui() -> list[str]:
+    """Retorna as mensagens capturadas para a interface gráfica."""
+    return list(_mensagens_console_gui)
+
+
+def limpar_mensagens_console_gui() -> None:
+    """Limpa o histórico do console na memória."""
+    _mensagens_console_gui.clear()
+
+
+def configurar_logger_sistema() -> logging.Logger:
+    """
+    Configura e retorna o logger principal da aplicação.
+    Grava mensagens em 'logs/sistema.log' e no MemoryConsoleHandler.
+    """
+    global _logger_configurado
+    logger = logging.getLogger("MVP_Seguros")
+    logger.setLevel(logging.INFO)
+
+    if not _logger_configurado:
+        raiz = obter_caminho_raiz()
+        pasta_logs = os.path.join(raiz, "logs")
+        garantir_pasta(pasta_logs)
+        arquivo_log = os.path.join(pasta_logs, "sistema.log")
+
+        formatter = logging.Formatter("%(asctime)s [%(levelname)s] (%(filename)s:%(lineno)d) %(message)s", "%Y-%m-%d %H:%M:%S")
+
+        # File Handler
+        fh = logging.FileHandler(arquivo_log, encoding="utf-8")
+        fh.setFormatter(formatter)
+        logger.addHandler(fh)
+
+        # GUI Memory Handler
+        gh = MemoryConsoleHandler()
+        logger.addHandler(gh)
+
+        _logger_configurado = True
+
+    return logger
+
+
+def registrar_log(mensagem: str, nivel: str = "INFO") -> None:
+    """Registra uma mensagem no sistema de log."""
+    logger = configurar_logger_sistema()
+    nivel_upper = nivel.upper()
+    if nivel_upper == "DEBUG":
+        logger.debug(mensagem)
+    elif nivel_upper == "WARNING" or nivel_upper == "AVISO":
+        logger.warning(mensagem)
+    elif nivel_upper == "ERROR" or nivel_upper == "ERRO":
+        logger.error(mensagem)
+    else:
+        logger.info(mensagem)
+

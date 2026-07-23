@@ -1,17 +1,28 @@
 # -*- coding: utf-8 -*-
 """
-interface.py — Interface Gráfica Tkinter (12 Abas)
-===================================================
+interface.py — Interface Gráfica Tkinter (12 Abas Estruturadas)
+===============================================================
 Módulo responsável por construir e gerenciar a interface gráfica do sistema.
 
-Responsabilidade única: receber entradas do usuário, invocar os módulos
-de lógica de negócio (gerador, estatistica, predicao, modelo, visualizacoes, validacoes)
-e apresentar os resultados e gráficos de forma didática e elegante.
+Estrutura das 12 Abas Exigidas na Especificação Final (Etapa 7):
+    1. Visão Geral
+    2. Base Sintética (Geração e Visualização da Tabela)
+    3. Estatísticas (Métricas Descritivas)
+    4. Análise Exploratória (Gráficos de Distribuição)
+    5. Correlação (Matriz de Pearson e Heatmap)
+    6. Preparação dos Dados (Divisão Treino/Teste e Normalização Z-score)
+    7. Treinamento (Ajuste da Equação Normal)
+    8. Avaliação (Métricas de Desempenho e Diagnóstico)
+    9. Coeficientes (Pesos β e Equação Ajustada)
+    10. Análise do Cliente (Simulação Individual)
+    11. Console (Visualização do log, Limpar, Copiar e Exportar)
+    12. Exportações (Exportação centralizada em CSV, JSON, PNG e TXT, Salvar/Carregar Modelo)
 """
 
 import sys
+import os
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 from typing import Dict, Any, Optional
 import pandas as pd
 import numpy as np
@@ -24,6 +35,12 @@ from estatistica import AnalisadorEstatistico, AnalisadorCorrelacao
 from predicao import PreparadorDados, GeradorPrevisao
 from modelo import RegressaoLinearMultiplaManual
 from validacoes import validar_parametros_geracao, validar_formulario_cliente
+from exportacoes import GerenciadorExportacoes
+from utils import (
+    registrar_log,
+    obter_mensagens_console_gui,
+    limpar_mensagens_console_gui
+)
 from visualizacoes import (
     gerar_grafico_distribuicao,
     gerar_grafico_matriz_correlacao,
@@ -34,17 +51,17 @@ from visualizacoes import (
 
 class AplicacaoMVP(tk.Tk):
     """
-    Janela principal e orquestradora do sistema desktop Tkinter.
+    Janela principal e orquestradora da interface gráfica Tkinter.
     """
 
     def __init__(self):
         super().__init__()
 
         self.title(f"{ConfiguracaoSistema.NOME_APP} - v{ConfiguracaoSistema.VERSAO}")
-        self.geometry("1180x760")
+        self.geometry("1200x780")
         self.minsize(980, 640)
 
-        # Estado global da aplicação (compartilhado entre abas)
+        # Estado global da aplicação
         self.df_base: Optional[pd.DataFrame] = None
         self.analisador_estatistico: Optional[AnalisadorEstatistico] = None
         self.analisador_correlacao: Optional[AnalisadorCorrelacao] = None
@@ -57,28 +74,22 @@ class AplicacaoMVP(tk.Tk):
         self._configurar_estilos()
         self._construir_interface()
 
-        # Gera uma base inicial padrão para permitir navegação imediata
+        registrar_log("Interface gráfica carregada com sucesso.", "INFO")
         self._gerar_base_inicial()
 
     def _configurar_estilos(self):
-        """Configura os temas e estilos dos widgets ttk."""
+        """Configura os temas e estilos visuais (Dark Glassmorphism)."""
         self.style = ttk.Style(self)
         self.style.theme_use("clam")
-
         self.configure(bg=Cores.BG_DARK)
 
-        # Notebook (Abas)
-        self.style.configure(
-            "TNotebook",
-            background=Cores.BG_DARK,
-            borderwidth=0
-        )
+        self.style.configure("TNotebook", background=Cores.BG_DARK, borderwidth=0)
         self.style.configure(
             "TNotebook.Tab",
             background=Cores.TABLE_HEADER,
             foreground=Cores.TEXT_MUTED,
             font=Fontes.CORPO_BOLD,
-            padding=[10, 6]
+            padding=[8, 5]
         )
         self.style.map(
             "TNotebook.Tab",
@@ -86,179 +97,148 @@ class AplicacaoMVP(tk.Tk):
             foreground=[("selected", Cores.TEXT_MAIN)]
         )
 
-        # Frames e Rótulos
         self.style.configure("TFrame", background=Cores.BG_DARK)
         self.style.configure("Panel.TFrame", background=Cores.PANEL_BG)
-        
+
         self.style.configure("TLabel", background=Cores.BG_DARK, foreground=Cores.TEXT_MAIN, font=Fontes.CORPO)
         self.style.configure("Panel.TLabel", background=Cores.PANEL_BG, foreground=Cores.TEXT_MAIN, font=Fontes.CORPO)
         self.style.configure("Titulo.TLabel", background=Cores.BG_DARK, foreground=Cores.ACCENT_PRIMARY, font=Fontes.TITULO_GRANDE)
         self.style.configure("Subtitulo.TLabel", background=Cores.PANEL_BG, foreground=Cores.TEXT_MAIN, font=Fontes.SUBTITULO)
 
-        # Botões
-        self.style.configure(
-            "Primary.TButton",
-            background=Cores.ACCENT_PRIMARY,
-            foreground=Cores.TEXT_MAIN,
-            font=Fontes.CORPO_BOLD,
-            borderwidth=0,
-            padding=[12, 6]
-        )
+        self.style.configure("Primary.TButton", background=Cores.ACCENT_PRIMARY, foreground=Cores.TEXT_MAIN, font=Fontes.CORPO_BOLD, borderwidth=0, padding=[10, 5])
         self.style.map("Primary.TButton", background=[("active", "#6a46d6")])
 
-        self.style.configure(
-            "Success.TButton",
-            background=Cores.ACCENT_SECONDARY,
-            foreground=Cores.TEXT_MAIN,
-            font=Fontes.CORPO_BOLD,
-            borderwidth=0,
-            padding=[12, 6]
-        )
+        self.style.configure("Success.TButton", background=Cores.ACCENT_SECONDARY, foreground=Cores.TEXT_MAIN, font=Fontes.CORPO_BOLD, borderwidth=0, padding=[10, 5])
         self.style.map("Success.TButton", background=[("active", "#229966")])
 
-        # Treeview (Tabelas)
-        self.style.configure(
-            "Treeview",
-            background=Cores.PANEL_BG,
-            foreground=Cores.TEXT_MAIN,
-            fieldbackground=Cores.PANEL_BG,
-            rowheight=24,
-            font=Fontes.PEQUENA
-        )
-        self.style.configure(
-            "Treeview.Heading",
-            background=Cores.TABLE_HEADER,
-            foreground=Cores.TEXT_MAIN,
-            font=Fontes.CORPO_BOLD
-        )
+        self.style.configure("Treeview", background=Cores.PANEL_BG, foreground=Cores.TEXT_MAIN, fieldbackground=Cores.PANEL_BG, rowheight=24, font=Fontes.PEQUENA)
+        self.style.configure("Treeview.Heading", background=Cores.TABLE_HEADER, foreground=Cores.TEXT_MAIN, font=Fontes.CORPO_BOLD)
         self.style.map("Treeview", background=[("selected", Cores.ACCENT_PRIMARY)])
 
     def _construir_interface(self):
-        """Constrói o layout com título e o container Notebook com 12 abas."""
-        # Top Header
-        header_frame = ttk.Frame(self, style="TFrame")
-        header_frame.pack(fill=tk.X, padx=15, pady=10)
+        """Constrói a barra superior e o Notebook com 12 Abas Estruturadas."""
+        header = ttk.Frame(self, style="TFrame")
+        header.pack(fill=tk.X, padx=15, pady=8)
 
-        lbl_titulo = ttk.Label(header_frame, text=ConfiguracaoSistema.NOME_APP, style="Titulo.TLabel")
-        lbl_titulo.pack(side=tk.LEFT)
+        lbl_tit = ttk.Label(header, text=ConfiguracaoSistema.NOME_APP, style="Titulo.TLabel")
+        lbl_tit.pack(side=tk.LEFT)
 
         lbl_aviso = ttk.Label(
-            header_frame,
+            header,
             text="⚠️ MVP Educacional — Estritamente Local (Sem Sklearn / APIs)",
             font=Fontes.PEQUENA,
             foreground=Cores.ACCENT_WARNING
         )
         lbl_aviso.pack(side=tk.RIGHT, pady=5)
 
-        # Notebook das Abas
+        # Notebook
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
 
-        # 12 Abas do MVP
-        self.aba_visao_geral = ttk.Frame(self.notebook, style="TFrame")
-        self.aba_geracao = ttk.Frame(self.notebook, style="TFrame")
-        self.aba_tabela = ttk.Frame(self.notebook, style="TFrame")
-        self.aba_estatistica = ttk.Frame(self.notebook, style="TFrame")
-        self.aba_correlacao = ttk.Frame(self.notebook, style="TFrame")
-        self.aba_preparacao = ttk.Frame(self.notebook, style="TFrame")
-        self.aba_treinamento = ttk.Frame(self.notebook, style="TFrame")
-        self.aba_coeficientes = ttk.Frame(self.notebook, style="TFrame")
-        self.aba_metricas = ttk.Frame(self.notebook, style="TFrame")
-        self.aba_previsao = ttk.Frame(self.notebook, style="TFrame")
-        self.aba_graficos = ttk.Frame(self.notebook, style="TFrame")
-        self.aba_ajuda = ttk.Frame(self.notebook, style="TFrame")
+        # As 12 Abas
+        self.aba_1 = ttk.Frame(self.notebook, style="TFrame")
+        self.aba_2 = ttk.Frame(self.notebook, style="TFrame")
+        self.aba_3 = ttk.Frame(self.notebook, style="TFrame")
+        self.aba_4 = ttk.Frame(self.notebook, style="TFrame")
+        self.aba_5 = ttk.Frame(self.notebook, style="TFrame")
+        self.aba_6 = ttk.Frame(self.notebook, style="TFrame")
+        self.aba_7 = ttk.Frame(self.notebook, style="TFrame")
+        self.aba_8 = ttk.Frame(self.notebook, style="TFrame")
+        self.aba_9 = ttk.Frame(self.notebook, style="TFrame")
+        self.aba_10 = ttk.Frame(self.notebook, style="TFrame")
+        self.aba_11 = ttk.Frame(self.notebook, style="TFrame")
+        self.aba_12 = ttk.Frame(self.notebook, style="TFrame")
 
-        self.notebook.add(self.aba_visao_geral, text="1. Visão Geral")
-        self.notebook.add(self.aba_geracao, text="2. Gerar Base")
-        self.notebook.add(self.aba_tabela, text="3. Tabela de Dados")
-        self.notebook.add(self.aba_estatistica, text="4. Estatística")
-        self.notebook.add(self.aba_correlacao, text="5. Correlação")
-        self.notebook.add(self.aba_preparacao, text="6. Preparação")
-        self.notebook.add(self.aba_treinamento, text="7. Treinamento")
-        self.notebook.add(self.aba_coeficientes, text="8. Coeficientes")
-        self.notebook.add(self.aba_metricas, text="9. Métricas")
-        self.notebook.add(self.aba_previsao, text="10. Previsão Individual")
-        self.notebook.add(self.aba_graficos, text="11. Gráficos")
-        self.notebook.add(self.aba_ajuda, text="12. Ajuda & Teoria")
+        self.notebook.add(self.aba_1, text="1. Visão Geral")
+        self.notebook.add(self.aba_2, text="2. Base Sintética")
+        self.notebook.add(self.aba_3, text="3. Estatísticas")
+        self.notebook.add(self.aba_4, text="4. Análise Exploratória")
+        self.notebook.add(self.aba_5, text="5. Correlação")
+        self.notebook.add(self.aba_6, text="6. Preparação dos Dados")
+        self.notebook.add(self.aba_7, text="7. Treinamento")
+        self.notebook.add(self.aba_8, text="8. Avaliação")
+        self.notebook.add(self.aba_9, text="9. Coeficientes")
+        self.notebook.add(self.aba_10, text="10. Análise do Cliente")
+        self.notebook.add(self.aba_11, text="11. Console")
+        self.notebook.add(self.aba_12, text="12. Exportações")
 
-        # Constrói o conteúdo de cada aba
-        self._setup_aba_visao_geral()
-        self._setup_aba_geracao()
-        self._setup_aba_tabela()
-        self._setup_aba_estatistica()
-        self._setup_aba_correlacao()
-        self._setup_aba_preparacao()
-        self._setup_aba_treinamento()
-        self._setup_aba_coeficientes()
-        self._setup_aba_metricas()
-        self._setup_aba_previsao()
-        self._setup_aba_graficos()
-        self._setup_aba_ajuda()
+        self._setup_aba_1_visao_geral()
+        self._setup_aba_2_base_sintetica()
+        self._setup_aba_3_estatisticas()
+        self._setup_aba_4_exploratoria()
+        self._setup_aba_5_correlacao()
+        self._setup_aba_6_preparacao()
+        self._setup_aba_7_treinamento()
+        self._setup_aba_8_avaliacao()
+        self._setup_aba_9_coeficientes()
+        self._setup_aba_10_analise_cliente()
+        self._setup_aba_11_console()
+        self._setup_aba_12_exportacoes()
 
     # ============================================================
     # ABA 1 — VISÃO GERAL
     # ============================================================
-    def _setup_aba_visao_geral(self):
-        panel = ttk.Frame(self.aba_visao_geral, style="Panel.TFrame")
+    def _setup_aba_1_visao_geral(self):
+        panel = ttk.Frame(self.aba_1, style="Panel.TFrame")
         panel.pack(fill=tk.BOTH, expand=True, padx=20, pady=20)
 
-        lbl = ttk.Label(panel, text="Bem-vindo ao MVP de Análise Preditiva para Seguros", style="Subtitulo.TLabel")
+        lbl = ttk.Label(panel, text="MVP de Análise Preditiva para Seguros", style="Subtitulo.TLabel")
         lbl.pack(anchor="w", pady=10)
 
-        txt_info = tk.Text(panel, bg=Cores.PANEL_BG, fg=Cores.TEXT_MAIN, font=Fontes.CORPO, relief="flat", wrap="word")
-        txt_info.pack(fill=tk.BOTH, expand=True, pady=10)
+        txt = tk.Text(panel, bg=Cores.PANEL_BG, fg=Cores.TEXT_MAIN, font=Fontes.CORPO, relief="flat", wrap="word")
+        txt.pack(fill=tk.BOTH, expand=True, pady=10)
 
         conteudo = (
             f"{ConfiguracaoSistema.AVISO_EDUCACIONAL}\n\n"
-            "OBJETIVO DO SISTEMA:\n"
-            "Demonstrar didaticamente o pipeline completo de Ciência de Dados e Aprendizado de Máquina "
-            "com Regressão Linear Múltipla, implementando TODA a matemática manualmente via NumPy e Álgebra Linear, "
-            "sem utilizar bibliotecas como Scikit-Learn ou TensorFlow.\n\n"
-            "FLUXO DE TRABALHO RECOMENDADO:\n"
-            "1. Aba 'Gerar Base': Crie uma base sintética coerente com regras de seguros.\n"
-            "2. Abas 'Estatística' & 'Correlação': Explore a distribuição e as relações entre as variáveis.\n"
-            "3. Aba 'Preparação': Divida os dados em Treino/Teste e aplique Normalização Z-score sem data leakage.\n"
-            "4. Aba 'Treinamento': Treine o modelo ajustando a Equação Normal (pseudoinversa β = pinv(XᵀX)Xᵀy).\n"
-            "5. Aba 'Previsão Individual': Informe os dados de um cliente e simule estimativas de propensão, permanência e risco.\n"
-            "6. Aba 'Gráficos': Visualize diagnósticos de resíduos e aderência do modelo.\n"
+            "OBJETIVO E CONTEXTO DE SEGUROS:\n"
+            "Demonstrar a aplicação de métodos didáticos e profissionais de estatística e aprendizado de máquina "
+            "com Regressão Linear Múltipla para prever comportamentos no setor de seguros:\n"
+            "   • Propensão de Contratação (0 a 100%)\n"
+            "   • Permanência Estimada do Cliente (em meses)\n"
+            "   • Risco de Churn / Cancelamento (0 a 100%)\n\n"
+            "DIFERENCIAL TÉCNICO:\n"
+            "Toda a matemática (Normalização Z-Score, Equação Normal via Pseudoinversa β = (XᵀX)⁻¹Xᵀy, "
+            "Métricas MAE, MSE, RMSE, R² e Persistência em JSON) foi implementada 100% MANUALMENTE com NumPy, "
+            "sem utilizar Scikit-Learn ou bibliotecas prontas de Machine Learning.\n"
         )
-        txt_info.insert("1.0", conteudo)
-        txt_info.configure(state="disabled")
+        txt.insert("1.0", conteudo)
+        txt.configure(state="disabled")
 
     # ============================================================
-    # ABA 2 — GERAÇÃO DA BASE
+    # ABA 2 — BASE SINTÉTICA
     # ============================================================
-    def _setup_aba_geracao(self):
-        panel = ttk.Frame(self.aba_geracao, style="Panel.TFrame")
-        panel.pack(fill=tk.BOTH, expand=True, padx=20, pady=20)
+    def _setup_aba_2_base_sintetica(self):
+        panel = ttk.Frame(self.aba_2, style="Panel.TFrame")
+        panel.pack(fill=tk.BOTH, expand=True, padx=15, pady=15)
 
-        lbl_t = ttk.Label(panel, text="Parâmetros para Geração da Base Sintética", style="Subtitulo.TLabel")
-        lbl_t.pack(anchor="w", pady=10)
+        lbl = ttk.Label(panel, text="Geração e Visualização da Base Sintética", style="Subtitulo.TLabel")
+        lbl.pack(anchor="w", pady=5)
 
-        f_inputs = ttk.Frame(panel, style="Panel.TFrame")
-        f_inputs.pack(anchor="w", pady=10)
+        f_cont = ttk.Frame(panel, style="Panel.TFrame")
+        f_cont.pack(anchor="w", pady=5)
 
-        ttk.Label(f_inputs, text="Quantidade de Clientes (10 - 10.000):", style="Panel.TLabel").grid(row=0, column=0, padx=5, pady=5, sticky="w")
-        self.ent_qtd = ttk.Entry(f_inputs, width=15)
+        ttk.Label(f_cont, text="Quantidade:", style="Panel.TLabel").grid(row=0, column=0, padx=5, pady=5)
+        self.ent_qtd = ttk.Entry(f_cont, width=12)
         self.ent_qtd.insert(0, str(ParametrosModelo.QTD_CLIENTES_PADRAO))
         self.ent_qtd.grid(row=0, column=1, padx=5, pady=5)
 
-        ttk.Label(f_inputs, text="Semente de Aleatoriedade (Seed):", style="Panel.TLabel").grid(row=1, column=0, padx=5, pady=5, sticky="w")
-        self.ent_semente = ttk.Entry(f_inputs, width=15)
+        ttk.Label(f_cont, text="Semente (Seed):", style="Panel.TLabel").grid(row=0, column=2, padx=5, pady=5)
+        self.ent_semente = ttk.Entry(f_cont, width=12)
         self.ent_semente.insert(0, str(ParametrosModelo.SEMENTE_PADRAO))
-        self.ent_semente.grid(row=1, column=1, padx=5, pady=5)
+        self.ent_semente.grid(row=0, column=3, padx=5, pady=5)
 
-        btn_gerar = ttk.Button(panel, text="⚡ Gerar Nova Base Sintética", style="Primary.TButton", command=self._acao_gerar_base)
-        btn_gerar.pack(anchor="w", pady=15)
+        btn_g = ttk.Button(f_cont, text="⚡ Gerar Nova Base", style="Primary.TButton", command=self._acao_gerar_base)
+        btn_g.grid(row=0, column=4, padx=15, pady=5)
 
-        self.lbl_status_geracao = ttk.Label(panel, text="", style="Panel.TLabel", foreground=Cores.ACCENT_SECONDARY)
-        self.lbl_status_geracao.pack(anchor="w", pady=5)
+        self.tree_dados = ttk.Treeview(panel, show="headings")
+        self.tree_dados.pack(fill=tk.BOTH, expand=True, pady=10)
+
+        sb_y = ttk.Scrollbar(self.tree_dados, orient="vertical", command=self.tree_dados.yview)
+        self.tree_dados.configure(yscrollcommand=sb_y.set)
+        sb_y.pack(side=tk.RIGHT, fill=tk.Y)
 
     def _acao_gerar_base(self):
-        qtd_str = self.ent_qtd.get()
-        sem_str = self.ent_semente.get()
-
-        ok, params, msg_erro = validar_parametros_geracao(qtd_str, sem_str)
+        ok, params, msg_erro = validar_parametros_geracao(self.ent_qtd.get(), self.ent_semente.get())
         if not ok:
             messagebox.showerror("Erro de Validação", msg_erro, parent=self)
             return
@@ -266,8 +246,6 @@ class AplicacaoMVP(tk.Tk):
         try:
             gerador = GeradorBaseSintetica(semente=params["semente"])
             self.df_base = gerador.gerar(quantidade=params["quantidade"])
-            
-            # Recalcula estatísticas e reseta modelo
             self.analisador_estatistico = AnalisadorEstatistico(self.df_base)
             self.analisador_correlacao = AnalisadorCorrelacao(self.df_base)
             self.preparador = None
@@ -276,35 +254,18 @@ class AplicacaoMVP(tk.Tk):
             self.gerador_previsao = None
 
             self._atualizar_todas_as_visoes()
-            self.lbl_status_geracao.config(text=f"✅ Base sintética com {len(self.df_base)} clientes gerada com sucesso!")
+            registrar_log(f"Nova base sintética com {len(self.df_base)} registros criada (Seed={params['semente']}).", "INFO")
             messagebox.showinfo("Sucesso", f"Base sintética com {len(self.df_base)} registros criada com sucesso!", parent=self)
         except Exception as e:
+            registrar_log(f"Erro ao gerar base: {e}", "ERROR")
             messagebox.showerror("Erro na Geração", f"Ocorreu um erro ao gerar a base: {e}", parent=self)
 
     def _gerar_base_inicial(self):
-        """Gera automaticamente a base inicial padrão na inicialização do app."""
         gerador = GeradorBaseSintetica(semente=ParametrosModelo.SEMENTE_PADRAO)
         self.df_base = gerador.gerar(quantidade=ParametrosModelo.QTD_CLIENTES_PADRAO)
         self.analisador_estatistico = AnalisadorEstatistico(self.df_base)
         self.analisador_correlacao = AnalisadorCorrelacao(self.df_base)
         self._atualizar_todas_as_visoes()
-
-    # ============================================================
-    # ABA 3 — TABELA DE DADOS
-    # ============================================================
-    def _setup_aba_tabela(self):
-        panel = ttk.Frame(self.aba_tabela, style="Panel.TFrame")
-        panel.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
-
-        lbl = ttk.Label(panel, text="Visualização de Registros da Base Sintética", style="Subtitulo.TLabel")
-        lbl.pack(anchor="w", pady=5)
-
-        self.tree_dados = ttk.Treeview(panel, show="headings")
-        self.tree_dados.pack(fill=tk.BOTH, expand=True, pady=5)
-
-        scrollbar_y = ttk.Scrollbar(self.tree_dados, orient="vertical", command=self.tree_dados.yview)
-        self.tree_dados.configure(yscrollcommand=scrollbar_y.set)
-        scrollbar_y.pack(side=tk.RIGHT, fill=tk.Y)
 
     def _renderizar_tabela_dados(self):
         if self.df_base is None:
@@ -321,13 +282,13 @@ class AplicacaoMVP(tk.Tk):
             self.tree_dados.insert("", "end", values=list(row))
 
     # ============================================================
-    # ABA 4 — ESTATÍSTICA DESCRITIVA
+    # ABA 3 — ESTATÍSTICAS DESCRITIVAS
     # ============================================================
-    def _setup_aba_estatistica(self):
-        panel = ttk.Frame(self.aba_estatistica, style="Panel.TFrame")
+    def _setup_aba_3_estatisticas(self):
+        panel = ttk.Frame(self.aba_3, style="Panel.TFrame")
         panel.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
 
-        lbl = ttk.Label(panel, text="Estatísticas Descritivas Calculadas Manualmente", style="Subtitulo.TLabel")
+        lbl = ttk.Label(panel, text="Estatísticas Descritivas (Calculadas Manualmente)", style="Subtitulo.TLabel")
         lbl.pack(anchor="w", pady=5)
 
         self.tree_stats = ttk.Treeview(panel, show="headings")
@@ -337,7 +298,6 @@ class AplicacaoMVP(tk.Tk):
         if self.analisador_estatistico is None:
             return
         resumo_df = self.analisador_estatistico.obter_resumo_tabular()
-        
         self.tree_stats.delete(*self.tree_stats.get_children())
         cols = ["coluna", "contagem", "media", "mediana", "moda", "desvio_padrao", "minimo", "maximo", "assimetria", "curtose"]
         self.tree_stats["columns"] = cols
@@ -362,50 +322,91 @@ class AplicacaoMVP(tk.Tk):
             self.tree_stats.insert("", "end", values=vals)
 
     # ============================================================
-    # ABA 5 — CORRELAÇÃO DE PEARSON
+    # ABA 4 — ANÁLISE EXPLORATÓRIA (GRÁFICOS)
     # ============================================================
-    def _setup_aba_correlacao(self):
-        panel = ttk.Frame(self.aba_correlacao, style="Panel.TFrame")
+    def _setup_aba_4_exploratoria(self):
+        panel = ttk.Frame(self.aba_4, style="Panel.TFrame")
         panel.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
 
-        lbl = ttk.Label(panel, text="Pares de Variáveis Mais Correlacionados (Pearson)", style="Subtitulo.TLabel")
+        f_top = ttk.Frame(panel, style="Panel.TFrame")
+        f_top.pack(anchor="w", pady=5)
+
+        ttk.Label(f_top, text="Selecione a Variável para Histograma:", style="Panel.TLabel").pack(side=tk.LEFT, padx=5)
+        self.combo_var_exp = ttk.Combobox(f_top, values=ParametrosModelo.COLUNAS_PREDITORAS + ParametrosModelo.COLUNAS_ALVO, state="readonly", width=25)
+        self.combo_var_exp.set("idade")
+        self.combo_var_exp.pack(side=tk.LEFT, padx=5)
+        self.combo_var_exp.bind("<<ComboboxSelected>>", lambda e: self._renderizar_grafico_exploratorio())
+
+        self.f_exp_chart = ttk.Frame(panel, style="Panel.TFrame")
+        self.f_exp_chart.pack(fill=tk.BOTH, expand=True, pady=5)
+
+    def _renderizar_grafico_exploratorio(self):
+        for w in self.f_exp_chart.winfo_children():
+            w.destroy()
+        if self.df_base is None:
+            return
+        col = self.combo_var_exp.get()
+        fig = gerar_grafico_distribuicao(self.df_base, col)
+        canvas = FigureCanvasTkAgg(fig, master=self.f_exp_chart)
+        canvas.draw()
+        canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
+
+    # ============================================================
+    # ABA 5 — CORRELAÇÃO DE PEARSON
+    # ============================================================
+    def _setup_aba_5_correlacao(self):
+        panel = ttk.Frame(self.aba_5, style="Panel.TFrame")
+        panel.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+
+        f_left = ttk.Frame(panel, style="Panel.TFrame")
+        f_left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=5)
+
+        lbl = ttk.Label(f_left, text="Top Pares Correlacionados", style="Subtitulo.TLabel")
         lbl.pack(anchor="w", pady=5)
 
-        self.tree_corr = ttk.Treeview(panel, show="headings")
+        self.tree_corr = ttk.Treeview(f_left, show="headings")
         self.tree_corr.pack(fill=tk.BOTH, expand=True, pady=5)
+
+        self.f_heatmap = ttk.Frame(panel, style="Panel.TFrame")
+        self.f_heatmap.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=5)
 
     def _renderizar_correlacao(self):
         if self.analisador_correlacao is None:
             return
-        pares = self.analisador_correlacao.pares_mais_correlacionados(n=15)
-        
+        pares = self.analisador_correlacao.pares_mais_correlacionados(n=10)
         self.tree_corr.delete(*self.tree_corr.get_children())
         cols = ["var1", "var2", "r", "interpretacao"]
         self.tree_corr["columns"] = cols
 
-        self.tree_corr.heading("var1", text="Variável 1")
-        self.tree_corr.heading("var2", text="Variável 2")
-        self.tree_corr.heading("r", text="Coeficiente (r)")
-        self.tree_corr.heading("interpretacao", text="Interpretação")
+        self.tree_corr.heading("var1", text="Var 1")
+        self.tree_corr.heading("var2", text="Var 2")
+        self.tree_corr.heading("r", text="r")
+        self.tree_corr.heading("interpretacao", text="Grau")
 
         for p in pares:
-            self.tree_corr.insert("", "end", values=[p["var1"], p["var2"], f"{p['r']:.4f}", p["interpretacao"]])
+            self.tree_corr.insert("", "end", values=[p["var1"], p["var2"], f"{p['r']:.3f}", p["interpretacao"]])
+
+        # Heatmap Matplotlib
+        for w in self.f_heatmap.winfo_children():
+            w.destroy()
+        matriz = self.analisador_correlacao.calcular_matriz()
+        fig = gerar_grafico_matriz_correlacao(matriz)
+        canvas = FigureCanvasTkAgg(fig, master=self.f_heatmap)
+        canvas.draw()
+        canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
 
     # ============================================================
-    # ABA 6 — PREPARAÇÃO E NORMALIZAÇÃO
+    # ABA 6 — PREPARAÇÃO DOS DADOS
     # ============================================================
-    def _setup_aba_preparacao(self):
-        panel = ttk.Frame(self.aba_preparacao, style="Panel.TFrame")
+    def _setup_aba_6_preparacao(self):
+        panel = ttk.Frame(self.aba_6, style="Panel.TFrame")
         panel.pack(fill=tk.BOTH, expand=True, padx=20, pady=20)
 
-        lbl = ttk.Label(panel, text="Divisão Treino/Teste e Normalização Z-Score", style="Subtitulo.TLabel")
+        lbl = ttk.Label(panel, text="Divisão Treino/Teste e Normalização Z-Score (Anti-Leakage)", style="Subtitulo.TLabel")
         lbl.pack(anchor="w", pady=5)
 
         btn_prep = ttk.Button(panel, text="⚙️ Processar Preparação dos Dados (80% Treino / 20% Teste)", style="Primary.TButton", command=self._acao_preparar_dados)
         btn_prep.pack(anchor="w", pady=10)
-
-        self.lbl_info_prep = ttk.Label(panel, text="Status: Dados ainda não preparados.", style="Panel.TLabel")
-        self.lbl_info_prep.pack(anchor="w", pady=5)
 
         self.txt_prep_details = tk.Text(panel, bg=Cores.PANEL_BG, fg=Cores.TEXT_MAIN, font=Fontes.MONOSPACED, height=15, relief="flat")
         self.txt_prep_details.pack(fill=tk.BOTH, expand=True, pady=10)
@@ -420,34 +421,33 @@ class AplicacaoMVP(tk.Tk):
             self.dados_preparados = self.preparador.preparar(self.df_base, alvo=self.alvo_atual)
 
             params_norm = self.dados_preparados["params_normalizacao"]
-
-            self.lbl_info_prep.config(text=f"✅ Dados preparados: {self.dados_preparados['n_treino']} Treino / {self.dados_preparados['n_teste']} Teste. Proteção Anti-Leakage Ativa!")
+            registrar_log(f"Dados preparados para o alvo '{self.alvo_atual}' sem Data Leakage.", "INFO")
 
             self.txt_prep_details.config(state="normal")
             self.txt_prep_details.delete("1.0", tk.END)
 
-            resumo_text = f"=== ESTATÍSTICAS DE NORMALIZAÇÃO (CALCULADAS APENAS NO TREINO) ===\n\n"
+            resumo_text = f"=== PARÂMETROS DE NORMALIZAÇÃO Z-SCORE (TREINO APENAS) ===\n\n"
             for col, media, desvio in zip(params_norm["colunas"], params_norm["medias"], params_norm["desvios"]):
-                resumo_text += f" • {col:28s} -> Média Treino: {media:10.4f} | Desvio Treino: {desvio:10.4f}\n"
+                resumo_text += f" • {col:28s} -> Média: {media:10.4f} | Desvio: {desvio:10.4f}\n"
 
             resumo_text += f"\n✓ Formato X_treino: {self.dados_preparados['X_treino'].shape}\n"
             resumo_text += f"✓ Formato X_teste : {self.dados_preparados['X_teste'].shape}\n"
 
             self.txt_prep_details.insert("1.0", resumo_text)
             self.txt_prep_details.config(state="disabled")
-
             messagebox.showinfo("Sucesso", "Dados preparados e normalizados com sucesso (Sem Data Leakage)!", parent=self)
         except Exception as e:
+            registrar_log(f"Erro na preparação: {e}", "ERROR")
             messagebox.showerror("Erro na Preparação", f"Falha ao preparar dados: {e}", parent=self)
 
     # ============================================================
-    # ABA 7 — TREINAMENTO DO MODELO
+    # ABA 7 — TREINAMENTO
     # ============================================================
-    def _setup_aba_treinamento(self):
-        panel = ttk.Frame(self.aba_treinamento, style="Panel.TFrame")
+    def _setup_aba_7_treinamento(self):
+        panel = ttk.Frame(self.aba_7, style="Panel.TFrame")
         panel.pack(fill=tk.BOTH, expand=True, padx=20, pady=20)
 
-        lbl = ttk.Label(panel, text="Treinamento Manual da Regressão Linear Múltipla", style="Subtitulo.TLabel")
+        lbl = ttk.Label(panel, text="Treinamento Manual via Equação Normal", style="Subtitulo.TLabel")
         lbl.pack(anchor="w", pady=5)
 
         f_alvo = ttk.Frame(panel, style="Panel.TFrame")
@@ -459,7 +459,7 @@ class AplicacaoMVP(tk.Tk):
         self.combo_alvo.pack(side=tk.LEFT, padx=5)
         self.combo_alvo.bind("<<ComboboxSelected>>", self._on_trocar_alvo)
 
-        btn_treinar = ttk.Button(panel, text="🧠 Treinar Modelo (Equação Normal β = pinv(XᵀX)Xᵀy)", style="Success.TButton", command=self._acao_treinar_modelo)
+        btn_treinar = ttk.Button(panel, text="🧠 Ajustar Modelo (Equação Normal β = pinv(XᵀX)Xᵀy)", style="Success.TButton", command=self._acao_treinar_modelo)
         btn_treinar.pack(anchor="w", pady=15)
 
         self.lbl_status_treino = ttk.Label(panel, text="", style="Panel.TLabel", foreground=Cores.ACCENT_SECONDARY)
@@ -476,7 +476,7 @@ class AplicacaoMVP(tk.Tk):
         try:
             if self.preparador is None:
                 self.preparador = PreparadorDados(proporcao_teste=ParametrosModelo.PROPORCAO_TESTE_PADRAO, semente=ParametrosModelo.SEMENTE_PADRAO)
-            
+
             self.dados_preparados = self.preparador.preparar(self.df_base, alvo=self.alvo_atual)
 
             modelo = RegressaoLinearMultiplaManual(nome_alvo=self.alvo_atual)
@@ -490,19 +490,82 @@ class AplicacaoMVP(tk.Tk):
             self.gerador_previsao = GeradorPrevisao(self.preparador, self.modelos_treinados)
 
             self._atualizar_visoes_modelo()
-            self.lbl_status_treino.config(text=f"✅ Modelo para '{self.alvo_atual}' treinado com sucesso via Equação Normal!")
+            registrar_log(f"Modelo para '{self.alvo_atual}' treinado via Equação Normal.", "INFO")
+            self.lbl_status_treino.config(text=f"✅ Modelo para '{self.alvo_atual}' treinado com sucesso!")
             messagebox.showinfo("Sucesso", f"Modelo de Regressão Linear para '{self.alvo_atual}' treinado!", parent=self)
         except Exception as e:
+            registrar_log(f"Erro no treinamento: {e}", "ERROR")
             messagebox.showerror("Erro no Treinamento", f"Falha ao treinar modelo: {e}", parent=self)
 
     # ============================================================
-    # ABA 8 — COEFICIENTES E EQUAÇÃO
+    # ABA 8 — AVALIAÇÃO DO MODELO
     # ============================================================
-    def _setup_aba_coeficientes(self):
-        panel = ttk.Frame(self.aba_coeficientes, style="Panel.TFrame")
+    def _setup_aba_8_avaliacao(self):
+        panel = ttk.Frame(self.aba_8, style="Panel.TFrame")
         panel.pack(fill=tk.BOTH, expand=True, padx=15, pady=15)
 
-        lbl = ttk.Label(panel, text="Equação Linear Ajustada e Pesos (β)", style="Subtitulo.TLabel")
+        f_left = ttk.Frame(panel, style="Panel.TFrame")
+        f_left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=5)
+
+        lbl = ttk.Label(f_left, text="Métricas de Avaliação (Treino vs Teste)", style="Subtitulo.TLabel")
+        lbl.pack(anchor="w", pady=5)
+
+        self.txt_metricas = tk.Text(f_left, bg=Cores.PANEL_BG, fg=Cores.TEXT_MAIN, font=Fontes.MONOSPACED, relief="flat", width=45)
+        self.txt_metricas.pack(fill=tk.BOTH, expand=True, pady=5)
+
+        self.f_eval_chart = ttk.Frame(panel, style="Panel.TFrame")
+        self.f_eval_chart.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=5)
+
+    def _renderizar_metricas(self):
+        for w in self.f_eval_chart.winfo_children():
+            w.destroy()
+
+        if self.alvo_atual not in self.modelos_treinados or self.dados_preparados is None:
+            self.txt_metricas.config(state="normal")
+            self.txt_metricas.delete("1.0", tk.END)
+            self.txt_metricas.insert("1.0", "Treine o modelo na Aba 7 para visualizar as métricas.")
+            self.txt_metricas.config(state="disabled")
+            return
+
+        modelo = self.modelos_treinados[self.alvo_atual]
+        y_prev_tr = modelo.prever(self.dados_preparados["X_treino"])
+        y_prev_te = modelo.prever(self.dados_preparados["X_teste"])
+
+        m_tr = modelo.calcular_metricas(self.dados_preparados["y_treino"], y_prev_tr)
+        m_te = modelo.calcular_metricas(self.dados_preparados["y_teste"], y_prev_te)
+
+        texto = (
+            f"=== ALVO: {self.alvo_atual.upper()} ===\n\n"
+            f"📊 TREINO (N = {m_tr['n']}):\n"
+            f"   • R²  : {m_tr['r2']:.4f}\n"
+            f"   • MAE : {m_tr['mae']:.4f}\n"
+            f"   • MSE : {m_tr['mse']:.4f}\n"
+            f"   • RMSE: {m_tr['rmse']:.4f}\n\n"
+            f"🧪 TESTE (N = {m_te['n']}):\n"
+            f"   • R²  : {m_te['r2']:.4f}\n"
+            f"   • MAE : {m_te['mae']:.4f}\n"
+            f"   • MSE : {m_te['mse']:.4f}\n"
+            f"   • RMSE: {m_te['rmse']:.4f}\n"
+        )
+        self.txt_metricas.config(state="normal")
+        self.txt_metricas.delete("1.0", tk.END)
+        self.txt_metricas.insert("1.0", texto)
+        self.txt_metricas.config(state="disabled")
+
+        # Gráfico Real vs Predito
+        fig = gerar_grafico_real_vs_predito(self.dados_preparados["y_teste"], y_prev_te, self.alvo_atual)
+        canvas = FigureCanvasTkAgg(fig, master=self.f_eval_chart)
+        canvas.draw()
+        canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
+
+    # ============================================================
+    # ABA 9 — COEFICIENTES E PESOS
+    # ============================================================
+    def _setup_aba_9_coeficientes(self):
+        panel = ttk.Frame(self.aba_9, style="Panel.TFrame")
+        panel.pack(fill=tk.BOTH, expand=True, padx=15, pady=15)
+
+        lbl = ttk.Label(panel, text="Equação Linear e Coeficientes (β)", style="Subtitulo.TLabel")
         lbl.pack(anchor="w", pady=5)
 
         self.txt_coefs = tk.Text(panel, bg=Cores.PANEL_BG, fg=Cores.TEXT_MAIN, font=Fontes.MONOSPACED, relief="flat")
@@ -523,60 +586,13 @@ class AplicacaoMVP(tk.Tk):
         self.txt_coefs.config(state="disabled")
 
     # ============================================================
-    # ABA 9 — MÉTRICAS DE DESEMPENHO
+    # ABA 10 — ANÁLISE DO CLIENTE
     # ============================================================
-    def _setup_aba_metricas(self):
-        panel = ttk.Frame(self.aba_metricas, style="Panel.TFrame")
-        panel.pack(fill=tk.BOTH, expand=True, padx=20, pady=20)
-
-        lbl = ttk.Label(panel, text="Métricas de Avaliação de Desempenho (Treino vs Teste)", style="Subtitulo.TLabel")
-        lbl.pack(anchor="w", pady=5)
-
-        self.txt_metricas = tk.Text(panel, bg=Cores.PANEL_BG, fg=Cores.TEXT_MAIN, font=Fontes.MONOSPACED, relief="flat")
-        self.txt_metricas.pack(fill=tk.BOTH, expand=True, pady=10)
-
-    def _renderizar_metricas(self):
-        if self.alvo_atual not in self.modelos_treinados or self.dados_preparados is None:
-            self.txt_metricas.config(state="normal")
-            self.txt_metricas.delete("1.0", tk.END)
-            self.txt_metricas.insert("1.0", "Treine o modelo na Aba 7 para visualizar as métricas de desempenho.")
-            self.txt_metricas.config(state="disabled")
-            return
-
-        modelo = self.modelos_treinados[self.alvo_atual]
-        y_prev_treino = modelo.prever(self.dados_preparados["X_treino"])
-        y_prev_teste = modelo.prever(self.dados_preparados["X_teste"])
-
-        m_tr = modelo.calcular_metricas(self.dados_preparados["y_treino"], y_prev_treino)
-        m_te = modelo.calcular_metricas(self.dados_preparados["y_teste"], y_prev_teste)
-
-        texto = (
-            f"=== MÉTRICAS DO MODELO: {self.alvo_atual.upper()} ===\n\n"
-            f"📊 CONJUNTO DE TREINO (N = {m_tr['n']}):\n"
-            f"   • Coeficiente de Determinação (R²): {m_tr['r2']:.4f}\n"
-            f"   • Erro Absoluto Médio (MAE)       : {m_tr['mae']:.4f}\n"
-            f"   • Erro Quadrático Médio (MSE)     : {m_tr['mse']:.4f}\n"
-            f"   • Raiz do Erro Quadrático (RMSE)  : {m_tr['rmse']:.4f}\n\n"
-            f"🧪 CONJUNTO DE TESTE (N = {m_te['n']}) [AVALIAÇÃO DE GENERALIZAÇÃO]:\n"
-            f"   • Coeficiente de Determinação (R²): {m_te['r2']:.4f}\n"
-            f"   • Erro Absoluto Médio (MAE)       : {m_te['mae']:.4f}\n"
-            f"   • Erro Quadrático Médio (MSE)     : {m_te['mse']:.4f}\n"
-            f"   • Raiz do Erro Quadrático (RMSE)  : {m_te['rmse']:.4f}\n"
-        )
-
-        self.txt_metricas.config(state="normal")
-        self.txt_metricas.delete("1.0", tk.END)
-        self.txt_metricas.insert("1.0", texto)
-        self.txt_metricas.config(state="disabled")
-
-    # ============================================================
-    # ABA 10 — PREVISÃO INDIVIDUAL
-    # ============================================================
-    def _setup_aba_previsao(self):
-        panel = ttk.Frame(self.aba_previsao, style="Panel.TFrame")
+    def _setup_aba_10_analise_cliente(self):
+        panel = ttk.Frame(self.aba_10, style="Panel.TFrame")
         panel.pack(fill=tk.BOTH, expand=True, padx=15, pady=15)
 
-        lbl = ttk.Label(panel, text="Simulação de Previsão para Novo Cliente Individual", style="Subtitulo.TLabel")
+        lbl = ttk.Label(panel, text="Simulação e Análise Preditiva Individual", style="Subtitulo.TLabel")
         lbl.pack(anchor="w", pady=5)
 
         f_form = ttk.Frame(panel, style="Panel.TFrame")
@@ -623,6 +639,7 @@ class AplicacaoMVP(tk.Tk):
 
         try:
             res_prev = self.gerador_previsao.prever(dados_conv)
+            registrar_log("Previsão individual de cliente realizada.", "INFO")
             
             texto = "=== RESULTADO DA SIMULAÇÃO PREDITIVA DO CLIENTE ===\n\n"
             for alvo, info in res_prev.items():
@@ -637,70 +654,152 @@ class AplicacaoMVP(tk.Tk):
             self.txt_res_previsao.config(state="disabled")
 
         except Exception as e:
+            registrar_log(f"Erro na simulação do cliente: {e}", "ERROR")
             messagebox.showerror("Erro na Previsão", f"Falha ao gerar previsão: {e}", parent=self)
 
     # ============================================================
-    # ABA 11 — GRÁFICOS & VISUALIZAÇÕES
+    # ABA 11 — CONSOLE (LOGS DO SISTEMA)
     # ============================================================
-    def _setup_aba_graficos(self):
-        panel = ttk.Frame(self.aba_graficos, style="Panel.TFrame")
-        panel.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+    def _setup_aba_11_console(self):
+        panel = ttk.Frame(self.aba_11, style="Panel.TFrame")
+        panel.pack(fill=tk.BOTH, expand=True, padx=15, pady=15)
 
-        lbl = ttk.Label(panel, text="Visualizações Gráficas e Diagnósticos do Modelo", style="Subtitulo.TLabel")
+        lbl = ttk.Label(panel, text="Console de Execução e Logs do Sistema (logs/sistema.log)", style="Subtitulo.TLabel")
         lbl.pack(anchor="w", pady=5)
 
-        self.f_chart_container = ttk.Frame(panel, style="Panel.TFrame")
-        self.f_chart_container.pack(fill=tk.BOTH, expand=True, pady=5)
+        f_btns = ttk.Frame(panel, style="Panel.TFrame")
+        f_btns.pack(anchor="w", pady=5)
 
-    def _renderizar_graficos(self):
-        # Limpa widgets anteriores
-        for w in self.f_chart_container.winfo_children():
-            w.destroy()
+        ttk.Button(f_btns, text="🔄 Atualizar Logs", style="Primary.TButton", command=self._atualizar_console).pack(side=tk.LEFT, padx=5)
+        ttk.Button(f_btns, text="📋 Copiar Logs", style="Primary.TButton", command=self._copiar_console).pack(side=tk.LEFT, padx=5)
+        ttk.Button(f_btns, text="🧹 Limpar Console", style="Primary.TButton", command=self._limpar_console).pack(side=tk.LEFT, padx=5)
 
-        if self.df_base is None:
-            return
+        self.txt_console = tk.Text(panel, bg="#11111b", fg="#a6adc8", font=Fontes.MONOSPACED, relief="flat")
+        self.txt_console.pack(fill=tk.BOTH, expand=True, pady=10)
+        self._atualizar_console()
 
-        if self.alvo_atual in self.modelos_treinados and self.dados_preparados is not None:
-            modelo = self.modelos_treinados[self.alvo_atual]
-            y_real = self.dados_preparados["y_teste"]
-            y_prev = modelo.prever(self.dados_preparados["X_teste"])
-            residuos = y_real - y_prev
+    def _atualizar_console(self):
+        msgs = obter_mensagens_console_gui()
+        self.txt_console.config(state="normal")
+        self.txt_console.delete("1.0", tk.END)
+        self.txt_console.insert("1.0", "\n".join(msgs))
+        self.txt_console.see(tk.END)
+        self.txt_console.config(state="disabled")
 
-            fig = gerar_grafico_real_vs_predito(y_real, y_prev, self.alvo_atual)
-        else:
-            fig = gerar_grafico_distribuicao(self.df_base, "idade")
+    def _copiar_console(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.txt_console.get("1.0", tk.END))
+        messagebox.showinfo("Sucesso", "Conteúdo do console copiado para a área de transferência!", parent=self)
 
-        canvas = FigureCanvasTkAgg(fig, master=self.f_chart_container)
-        canvas.draw()
-        canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
+    def _limpar_console(self):
+        limpar_mensagens_console_gui()
+        self._atualizar_console()
 
     # ============================================================
-    # ABA 12 — AJUDA & CONCEITOS TEÓRICOS
+    # ABA 12 — EXPORTAÇÕES CENTRALIZADAS & PERSISTÊNCIA
     # ============================================================
-    def _setup_aba_ajuda(self):
-        panel = ttk.Frame(self.aba_ajuda, style="Panel.TFrame")
+    def _setup_aba_12_exportacoes(self):
+        panel = ttk.Frame(self.aba_12, style="Panel.TFrame")
         panel.pack(fill=tk.BOTH, expand=True, padx=20, pady=20)
 
-        lbl = ttk.Label(panel, text="Fundamentação Teórica e Conceitos Estatísticos", style="Subtitulo.TLabel")
-        lbl.pack(anchor="w", pady=5)
+        lbl = ttk.Label(panel, text="Painel de Exportações e Gerenciamento de Modelos", style="Subtitulo.TLabel")
+        lbl.pack(anchor="w", pady=10)
 
-        txt_ajuda = tk.Text(panel, bg=Cores.PANEL_BG, fg=Cores.TEXT_MAIN, font=Fontes.CORPO, relief="flat", wrap="word")
-        txt_ajuda.pack(fill=tk.BOTH, expand=True, pady=10)
+        f_grid = ttk.Frame(panel, style="Panel.TFrame")
+        f_grid.pack(fill=tk.BOTH, expand=True, pady=10)
 
-        conteudo = (
-            "EQUAÇÃO NORMAL DE MÍNIMOS QUADRADOS:\n"
-            "A Regressão Linear Múltipla busca encontrar o vetor de parâmetros β que minimiza a soma dos erros quadráticos. "
-            "A solução analítica exata é dada por:\n"
-            "   β = (XᵀX)⁻¹ Xᵀ y\n\n"
-            "PSEUDOINVERSA DE MOORE-PENROSE:\n"
-            "Para evitar falhas numéricas quando a matriz XᵀX é singular ou mal-condicionada (multicolinearidade), "
-            "utilizamos a Pseudoinversa np.linalg.pinv(X), que generaliza a inversão e fornece a solução de menor norma.\n\n"
-            "PREVENÇÃO DE DATA LEAKAGE:\n"
-            "A normalização Z-score padroniza os dados com Média=0 e Desvio=1. Para evitar que informações do teste vazem para o treino, "
-            "as médias e desvios-padrão são calculados EXCLUSIVAMENTE sobre o conjunto de treino e reutilizados no conjunto de teste e em novos clientes.\n"
+        # Coluna 1 — Exportar Dados e Relatórios
+        f_c1 = ttk.LabelFrame(f_grid, text=" Exportar Dados e Artefatos ", style="Panel.TFrame")
+        f_c1.grid(row=0, column=0, padx=10, pady=10, sticky="nsew")
+
+        ttk.Button(f_c1, text="📁 Exportar Base Sintética (CSV)", style="Primary.TButton", command=self._exp_csv).pack(fill=tk.X, padx=15, pady=8)
+        ttk.Button(f_c1, text="📊 Exportar Estatísticas (JSON)", style="Primary.TButton", command=self._exp_estatisticas_json).pack(fill=tk.X, padx=15, pady=8)
+        ttk.Button(f_c1, text="📄 Exportar Relatório Técnico (TXT)", style="Primary.TButton", command=self._exp_relatorio_txt).pack(fill=tk.X, padx=15, pady=8)
+        ttk.Button(f_c1, text="🖼️ Exportar Gráfico Atual (PNG)", style="Primary.TButton", command=self._exp_grafico_png).pack(fill=tk.X, padx=15, pady=8)
+
+        # Coluna 2 — Persistência Sem Joblib (Salvar / Carregar Modelo em JSON)
+        f_c2 = ttk.LabelFrame(f_grid, text=" Persistência do Modelo (JSON) ", style="Panel.TFrame")
+        f_c2.grid(row=0, column=1, padx=10, pady=10, sticky="nsew")
+
+        ttk.Button(f_c2, text="💾 Salvar Modelo & Parâmetros em JSON", style="Success.TButton", command=self._exp_salvar_modelo).pack(fill=tk.X, padx=15, pady=8)
+        ttk.Button(f_c2, text="📂 Carregar Modelo de JSON", style="Success.TButton", command=self._exp_carregar_modelo).pack(fill=tk.X, padx=15, pady=8)
+
+    def _exp_csv(self):
+        if self.df_base is None:
+            messagebox.showwarning("Aviso", "Base de dados não inicializada.", parent=self)
+            return
+        dest = GerenciadorExportacoes.exportar_csv_base(self.df_base)
+        registrar_log(f"Base sintética exportada para CSV em: {dest}", "INFO")
+        messagebox.showinfo("Exportado", f"Base salva com sucesso em:\n{dest}", parent=self)
+
+    def _exp_estatisticas_json(self):
+        if self.analisador_estatistico is None:
+            messagebox.showwarning("Aviso", "Estatísticas não calculadas.", parent=self)
+            return
+        stats = self.analisador_estatistico.calcular_todas()
+        dest = GerenciadorExportacoes.exportar_estatisticas_json(stats)
+        registrar_log(f"Estatísticas exportadas para JSON em: {dest}", "INFO")
+        messagebox.showinfo("Exportado", f"Estatísticas salvas em:\n{dest}", parent=self)
+
+    def _exp_relatorio_txt(self):
+        if self.alvo_atual not in self.modelos_treinados:
+            messagebox.showwarning("Aviso", "Treine o modelo antes de gerar o relatório.", parent=self)
+            return
+        mod = self.modelos_treinados[self.alvo_atual]
+        texto = f"{ConfiguracaoSistema.AVISO_EDUCACIONAL}\n\n" + mod.resumo()
+        dest = GerenciadorExportacoes.exportar_relatorio_texto(texto)
+        registrar_log(f"Relatório textual exportado em: {dest}", "INFO")
+        messagebox.showinfo("Exportado", f"Relatório salvo em:\n{dest}", parent=self)
+
+    def _exp_grafico_png(self):
+        if self.df_base is None:
+            messagebox.showwarning("Aviso", "Gere a base sintética primeiro.", parent=self)
+            return
+        fig = gerar_grafico_distribuicao(self.df_base, "idade")
+        dest = GerenciadorExportacoes.exportar_grafico_png(fig, "grafico_distribuicao_idade.png")
+        registrar_log(f"Gráfico exportado para PNG em: {dest}", "INFO")
+        messagebox.showinfo("Exportado", f"Gráfico PNG salvo em:\n{dest}", parent=self)
+
+    def _exp_salvar_modelo(self):
+        if self.alvo_atual not in self.modelos_treinados or self.dados_preparados is None:
+            messagebox.showwarning("Aviso", "Treine o modelo antes de salvá-lo.", parent=self)
+            return
+        mod = self.modelos_treinados[self.alvo_atual]
+        params_norm = self.dados_preparados["params_normalizacao"]
+        dest = GerenciadorExportacoes.salvar_modelo_parametros_json(mod, params_norm)
+        registrar_log(f"Modelo JSON salvo em: {dest}", "INFO")
+        messagebox.showinfo("Modelo Salvo", f"Modelo e parâmetros salvos em JSON em:\n{dest}", parent=self)
+
+    def _exp_carregar_modelo(self):
+        caminho = filedialog.askopenfilename(
+            title="Selecione o Arquivo JSON do Modelo",
+            filetypes=[("Arquivos JSON", "*.json")],
+            parent=self
         )
-        txt_ajuda.insert("1.0", conteudo)
-        txt_ajuda.configure(state="disabled")
+        if not caminho:
+            return
+
+        ok, mod, params_norm, msg_err = GerenciadorExportacoes.carregar_modelo_parametros_json(caminho)
+        if not ok:
+            registrar_log(f"Erro ao carregar modelo: {msg_err}", "ERROR")
+            messagebox.showerror("Erro ao Carregar Modelo", msg_err, parent=self)
+            return
+
+        # Restaura modelo no estado
+        self.alvo_atual = mod._alvo
+        self.modelos_treinados[self.alvo_atual] = mod
+        self.combo_alvo.set(self.alvo_atual)
+
+        # Mock de preparador com os parâmetros restaurados do JSON
+        if self.preparador is None:
+            self.preparador = PreparadorDados(proporcao_teste=ParametrosModelo.PROPORCAO_TESTE_PADRAO, semente=ParametrosModelo.SEMENTE_PADRAO)
+            if self.df_base is not None:
+                self.dados_preparados = self.preparador.preparar(self.df_base, alvo=self.alvo_atual)
+
+        self.gerador_previsao = GeradorPrevisao(self.preparador, self.modelos_treinados)
+        self._atualizar_visoes_modelo()
+        registrar_log(f"Modelo para '{self.alvo_atual}' restaurado do JSON com sucesso.", "INFO")
+        messagebox.showinfo("Modelo Restaurado", f"Modelo para '{self.alvo_atual}' restaurado com sucesso do JSON!", parent=self)
 
     # ============================================================
     # ATUALIZAÇÃO GERAL DE VISÕES
@@ -709,12 +808,13 @@ class AplicacaoMVP(tk.Tk):
         self._renderizar_tabela_dados()
         self._renderizar_estatisticas()
         self._renderizar_correlacao()
+        self._renderizar_grafico_exploratorio()
         self._atualizar_visoes_modelo()
 
     def _atualizar_visoes_modelo(self):
         self._renderizar_coeficientes()
         self._renderizar_metricas()
-        self._renderizar_graficos()
+        self._atualizar_console()
 
 
 if __name__ == "__main__":

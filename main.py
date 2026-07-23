@@ -4,68 +4,29 @@ main.py — Ponto de Entrada e Orquestrador do Sistema
 =====================================================
 Módulo principal responsável por:
     1. Verificar a versão do Python (3.11+)
-    2. Verificar e instalar as dependências permitidas
-    3. Criar a estrutura de pastas necessária
-    4. Inicializar o sistema de logging
-    5. Iniciar a interface gráfica
+    2. Garantir a estrutura de diretórios necessária
+    3. Verificar e instalar automaticamente as dependências permitidas (numpy, pandas, matplotlib)
+    4. Inicializar o sistema de logging (logs/sistema.log)
+    5. Iniciar a interface gráfica em Tkinter (12 Abas)
 
 Responsabilidade única: orquestrar a inicialização do sistema
 e garantir que todas as precondições sejam atendidas antes
 de abrir a interface gráfica.
-
-Execução:
-    python main.py
-
-Autor: MVP de Análise Preditiva para Seguros
-Versão: 0.1.0 — Etapa 2 (Estrutura)
 """
 
 import sys
 import os
 import io
+import subprocess
 
 # Garante que o terminal do Windows use UTF-8 para evitar erros de encoding
-# com caracteres especiais nos prints de status do sistema.
 if sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
+from utils import registrar_log, garantir_pasta
 
-# ============================================================
-# Verificação mínima da versão do Python
-# ============================================================
 
 VERSAO_MINIMA = (3, 11)
-
-def verificar_versao_python() -> None:
-    """
-    Verifica se a versão do Python atende ao requisito mínimo.
-
-    Objetivo:
-        Garantir que o sistema seja executado apenas em Python 3.11+,
-        pois utiliza recursos de tipo e sintaxe modernos.
-
-    Retorno:
-        None
-
-    Exceções:
-        SystemExit: Se a versão for inferior ao mínimo exigido.
-    """
-    versao_atual = sys.version_info
-    if versao_atual < VERSAO_MINIMA:
-        print(
-            f"\n❌ Versão do Python incompatível.\n"
-            f"   Versão atual:   {versao_atual.major}.{versao_atual.minor}.{versao_atual.micro}\n"
-            f"   Versão mínima:  {VERSAO_MINIMA[0]}.{VERSAO_MINIMA[1]}\n\n"
-            f"   Por favor, atualize o Python em: https://www.python.org\n"
-        )
-        sys.exit(1)
-
-
-# ============================================================
-# Verificação das dependências permitidas
-# (Implementação completa na Etapa 6)
-# ============================================================
-
 DEPENDENCIAS_PERMITIDAS: list[str] = ["numpy", "pandas", "matplotlib"]
 DEPENDENCIAS_PROIBIDAS: list[str] = [
     "sklearn", "scikit-learn", "tensorflow", "keras",
@@ -73,18 +34,24 @@ DEPENDENCIAS_PROIBIDAS: list[str] = [
 ]
 
 
-def verificar_dependencias() -> bool:
+def verificar_versao_python() -> None:
+    """Verifica se a versão do Python é 3.11 ou superior."""
+    versao_atual = sys.version_info
+    if versao_atual < VERSAO_MINIMA:
+        msg = (
+            f"\n❌ Versão do Python incompatível.\n"
+            f"   Versão atual:   {versao_atual.major}.{versao_atual.minor}.{versao_atual.micro}\n"
+            f"   Versão mínima:  {VERSAO_MINIMA[0]}.{VERSAO_MINIMA[1]}\n"
+        )
+        print(msg)
+        registrar_log(f"Versão incompatível do Python: {versao_atual}", "ERROR")
+        sys.exit(1)
+
+
+def verificar_e_instalar_dependencias() -> bool:
     """
-    Verifica se as bibliotecas permitidas estão instaladas.
-
-    Objetivo:
-        Checar se numpy, pandas e matplotlib estão disponíveis.
-        Caso não estejam, informar o usuário e retornar False.
-        A instalação automática será implementada na Etapa 6.
-
-    Retorno:
-        bool: True se todas as dependências estiverem disponíveis,
-              False caso contrário.
+    Verifica a presença das dependências permitidas (numpy, pandas, matplotlib).
+    Se alguma biblioteca estiver ausente, tenta instalá-la automaticamente via pip.
     """
     ausentes: list[str] = []
     for dep in DEPENDENCIAS_PERMITIDAS:
@@ -93,79 +60,71 @@ def verificar_dependencias() -> bool:
         except ImportError:
             ausentes.append(dep)
 
-    if ausentes:
-        print(
-            f"\n⚠  Dependências ausentes: {', '.join(ausentes)}\n"
-            f"   Execute: pip install {' '.join(ausentes)}\n"
-            f"   Ou aguarde a Etapa 6 para instalação automática.\n"
-        )
-        return False
+    if not ausentes:
+        registrar_log("Todas as dependências permitidas estão instaladas.", "INFO")
+        return True
+
+    print(f"\n[AVISO] Dependências ausentes detectadas: {', '.join(ausentes)}")
+    print("        Iniciando instalação automática via pip...")
+    registrar_log(f"Dependências ausentes: {ausentes}. Tentando instalação automática.", "WARNING")
+
+    for dep in ausentes:
+        try:
+            print(f" -> Instalando {dep}...")
+            subprocess.check_call([sys.executable, "-m", "pip", "install", dep])
+            print(f" -> {dep} instalado com sucesso!")
+            registrar_log(f"Pacote '{dep}' instalado automaticamente com sucesso.", "INFO")
+        except Exception as e:
+            msg_erro = f"Falha ao instalar automaticamente a dependência '{dep}': {e}"
+            print(f"\n[ERRO] {msg_erro}")
+            registrar_log(msg_erro, "ERROR")
+            print("       Instale as dependências manualmente via 'pip install -r requisitos.txt'.\n")
+            return False
+
     return True
 
 
-# ============================================================
-# Garantia da estrutura de pastas
-# ============================================================
-
 def garantir_estrutura_pastas() -> None:
-    """
-    Garante que todas as pastas necessárias existam.
-
-    Objetivo:
-        Criar as pastas dados/, exportacoes/relatorios/,
-        exportacoes/graficos/ e logs/ se não existirem,
-        permitindo que o sistema funcione corretamente.
-
-    Retorno:
-        None
-
-    Exceções:
-        OSError: Se não for possível criar uma pasta por falta de permissão.
-    """
-    # Determina o diretório raiz do projeto (onde main.py está)
+    """Garante que todas as pastas necessárias existam."""
     raiz = os.path.dirname(os.path.abspath(__file__))
-
-    pastas: list[str] = [
+    pastas = [
         os.path.join(raiz, "dados"),
         os.path.join(raiz, "exportacoes", "relatorios"),
         os.path.join(raiz, "exportacoes", "graficos"),
         os.path.join(raiz, "logs"),
     ]
+    for p in pastas:
+        garantir_pasta(p)
 
-    for pasta in pastas:
-        os.makedirs(pasta, exist_ok=True)
-
-
-# ============================================================
-# Ponto de entrada principal
-# ============================================================
 
 if __name__ == "__main__":
-    # Etapa 1: Verificar versão do Python
+    registrar_log("=== Inicializando o MVP de Análise Preditiva para Seguros ===", "INFO")
+
+    # 1. Verificar versão do Python
     verificar_versao_python()
+    print(f"\n[OK] Python {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro} - versão compatível.")
 
-    print(f"\n[OK] Python {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro} - versao compativel.")
-
-    # Etapa 2: Garantir estrutura de pastas
+    # 2. Garantir estrutura de pastas
     try:
         garantir_estrutura_pastas()
         print("[OK] Estrutura de pastas verificada.")
+        registrar_log("Estrutura de pastas verificada.", "INFO")
     except OSError as e:
-        print(f"[ERRO] Nao foi possivel criar estrutura de pastas: {e}")
+        print(f"[ERRO] Não foi possível criar estrutura de pastas: {e}")
+        registrar_log(f"Erro ao criar estrutura de pastas: {e}", "ERROR")
         sys.exit(1)
 
-    # Etapa 3: Verificar dependências
-    if not verificar_dependencias():
-        print("[AVISO] Execute o sistema apos instalar as dependencias.")
-        print("        A instalacao automatica estara disponivel na Etapa 6.\n")
+    # 3. Verificar/Instalar dependências automaticamente
+    if not verificar_e_instalar_dependencias():
+        print("[ERRO] Não foi possível inicializar a aplicação devido a falha nas dependências.\n")
         sys.exit(1)
 
-    print("[OK] Dependencias verificadas.")
+    print("[OK] Dependências verificadas.")
 
-    # ============================================================
-    # Interface gráfica — Etapa 6
-    # ============================================================
-    print("\n[OK] Inicializando a Interface Grafica do MVP de Analise Preditiva...")
+    # 4. Inicializar a Interface Gráfica
+    print("\n[OK] Inicializando a Interface Gráfica do MVP de Análise Preditiva...")
+    registrar_log("Inicializando interface gráfica Tkinter...", "INFO")
+
     from interface import AplicacaoMVP
     app = AplicacaoMVP()
     app.mainloop()
