@@ -163,10 +163,9 @@ if __name__ == "__main__":
     print("[OK] Dependencias verificadas.")
 
     # ============================================================
-    # Interface gráfica — será inicializada na Etapa 6
+    # Interface gráfica — Etapa 6
     # ============================================================
-    print(
-        "\n[INFO] Sistema em construcao.\n"
-        "       Estrutura da Etapa 2 validada com sucesso.\n"
-        "       A interface grafica sera implementada na Etapa 6.\n"
-    )
+    print("\n[OK] Inicializando a Interface Grafica do MVP de Analise Preditiva...")
+    from interface import AplicacaoMVP
+    app = AplicacaoMVP()
+    app.mainloop()
