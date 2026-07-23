@@ -1,0 +1,45 @@
+# ============================================================
+# .gitignore — MVP de Análise Preditiva para Seguros
+# ============================================================
+
+# Ambiente virtual Python
+venv/
+.venv/
+env/
+.env/
+
+# Cache do Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+
+# Dados gerados (não versionar CSVs sintéticos grandes)
+dados/clientes_sinteticos.csv
+
+# Exportações geradas em tempo de execução
+exportacoes/relatorios/*.txt
+exportacoes/relatorios/*.json
+exportacoes/graficos/*.png
+
+# Logs de execução
+logs/*.log
+
+# Configurações de IDE
+.vscode/
+.idea/
+*.suo
+*.user
+
+# Arquivos de sistema Windows
+Thumbs.db
+desktop.ini
+
+# Arquivos de distribuição Python
+dist/
+build/
+*.egg-info/
+
+# Parâmetros de modelo salvos (opcionais — descomente se não quiser versionar)
+# exportacoes/relatorios/parametros_*.json

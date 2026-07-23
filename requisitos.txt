@@ -1,0 +1,13 @@
+# ============================================================
+# MVP de Análise Preditiva para Seguros
+# Dependências permitidas
+# ============================================================
+# ATENÇÃO: Apenas as bibliotecas listadas abaixo são permitidas.
+# É expressamente proibido instalar ou utilizar scikit-learn,
+# TensorFlow, Keras, PyTorch, XGBoost, LightGBM, CatBoost
+# ou qualquer outra biblioteca que forneça modelos prontos de ML.
+# ============================================================
+
+numpy>=1.24.0
+pandas>=2.0.0
+matplotlib>=3.7.0
